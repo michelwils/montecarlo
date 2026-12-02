@@ -67,6 +67,7 @@ The chart is saved in the `output/` directory as `monte_carlo - livr YYYY-MM-DD 
 |      | `--include-todo`  | off           | Add committed, queued-to-start cards (Kanban Zone's `Start` column state — not `Backlog`) to the target, computed from the board itself. Requires `--board` (see below) |
 |      | `--include-backlog` | off         | Also add the uncommitted `Backlog` cards to the target. Requires `--board` (see below) |
 |      | `--include-wip`   | off           | Add in-progress cards (`In Progress`/`Buffer` column states, i.e. WIP) to the target, computed from the board itself. Requires `--board` (see below) |
+|      | `--wip-progress`  | `0`           | Estimated average completion (%) of those WIP cards; only the remaining share is simulated. Requires `--include-wip` (see below) |
 | `-U` | `--uniform-size`  | none          | Count every completed card as this many points instead of reading `CF Size`/`CF Envergure` — for boards with no size field (see below) |
 | `-w` | `--weeks`         | *(required)*  | Simulation duration in weeks (or use `-e`; if both are given, the last one wins) |
 | `-e` | `--target-date`   | none          | Target delivery date (`YYYY-MM-DD`) instead of `-w`; weeks = ceil((target − start) / 7 days) |
@@ -306,6 +307,8 @@ python monte_carlo.py --board <boardPublicId> --include-todo --include-wip -w 8
 - `--include-backlog` — cards in the uncommitted, not-yet-scheduled `Backlog` column state. Opt-in because that pool isn't necessarily work the team plans to do within the forecast horizon
 
 Use any of them alone to forecast just that slice of work (e.g. "how long to clear what's already in progress"), or combine them for the full remaining scope. They all add to, rather than replace, any manually-specified `-t/-s/-m/-l/-x/-p`/`-p`. A card whose column state doesn't match either option (e.g. `Done`, `Archive`) is never counted, and a card that's been archived is always excluded from both, regardless of the column it's sitting in — `--include-archived` widens historical throughput to completed-but-archived cards, it doesn't mean an archived (e.g. cancelled) card should still count as scope. Cards flagged `CF Prioritaire`/`CF Exception` are left out too, and the console says how many: the history already nets out unplanned work, so counting the ones on the board would charge for them twice. A matching card with no readable size is skipped and reported as a warning, the same way an unsized card is skipped from throughput.
+
+**Partly done WIP.** A card in progress is usually partly done, but counts in full. `--wip-progress PCT` takes an estimated average completion of the WIP cards and simulates only the rest: with 8 points of WIP and `--wip-progress 25`, 6 points go into the target. The estimate applies to every WIP card alike, so a rough figure is enough; the console and the chart's Mix show the points taken off, e.g. `−2 pts (WIP 25% done)`.
 
 These column states are Kanban Zone's own normalization, independent of each column's actual (freeform, per-board, possibly translated) title — confirmed by inspecting two real boards with very different column setups.
 

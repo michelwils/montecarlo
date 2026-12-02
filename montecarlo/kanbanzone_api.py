@@ -386,3 +386,13 @@ def count_board_sizes(
             counts[tier] = counts.get(tier, 0) + 1
     return counts
 
+
+def wip_done_points(board_wip: tuple[float, int, int] | None, progress_pct: float) -> float:
+    """
+    Points of the board's WIP cards already done, given their estimated
+    average progress (--wip-progress): taken off the target, so only the
+    remaining share of in-progress work is simulated.
+    """
+    if board_wip is None or not progress_pct:
+        return 0.0
+    return round(board_wip[0] * progress_pct / 100, 2)

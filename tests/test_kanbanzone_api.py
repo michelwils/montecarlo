@@ -14,6 +14,7 @@ from montecarlo.kanbanzone_api import (
     count_unplanned_board_cards,
     fetch_cards,
     fetch_cards_cached,
+    wip_done_points,
     write_cards_as_csv,
 )
 
@@ -389,6 +390,18 @@ class TestUnplannedBoardCards:
     ])
     def test_counted_per_requested_state(self, todo, wip, backlog, expected):
         assert count_unplanned_board_cards(self.CARDS, todo, wip, backlog) == expected
+
+
+class TestWipDonePoints:
+    @pytest.mark.parametrize("board_wip,pct,expected", [
+        ((8.0, 2, 0), 50, 4.0),
+        ((3.0, 1, 0), 25, 0.75),
+        ((1.0, 1, 0), 33.3, 0.33),
+        ((8.0, 2, 0), 0, 0.0),
+        (None, 50, 0.0),
+    ])
+    def test_share_of_wip_points_already_done(self, board_wip, pct, expected):
+        assert wip_done_points(board_wip, pct) == expected
 
 
 class TestCountBoardSizes:

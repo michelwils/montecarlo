@@ -28,6 +28,7 @@ from .kanbanzone_api import (
     count_unplanned_board_cards,
     fetch_cards,
     fetch_cards_cached,
+    wip_done_points,
     write_cards_as_csv,
 )
 from .loaders import (
@@ -315,6 +316,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Don't stack priority/exception (CF Prioritaire/CF Exception) points on the "
                         "chart's history bars. They're shown by default, for context only: the "
                         "simulation never uses them.")
+    p.add_argument("--hide-unplanned", action="store_true",
+                   help="Don't stack priority/exception (CF Prioritaire/CF Exception) points on the "
+                        "chart's history bars. They're shown by default, for context only: the "
+                        "simulation never uses them.")
     p.add_argument("--cache-ttl", type=float, default=DEFAULT_CACHE_TTL_MINUTES,
                    metavar="MINUTES",
                    help="With --board, reuse cards fetched within the last MINUTES minutes "
@@ -333,6 +338,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Add every card currently in progress (Kanban Zone's 'In Progress'/"
                         "'Buffer' column states, i.e. WIP) to the target, on top of "
                         "-t/-s/-m/-l/-x/-p. Requires --board.")
+    p.add_argument("--wip-progress", type=float, default=0.0, metavar="PCT",
+                   help="Estimated average completion (0-99) of the WIP cards added by "
+                        "--include-wip (default: 0); only the remaining share is simulated.")
     p.add_argument("--include-backlog", action="store_true",
                    help="Add every card in the uncommitted, not-yet-scheduled 'Backlog' column "
                         "state to the target, on top of -t/-s/-m/-l/-x/-p (and "
@@ -450,6 +458,11 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         parser.print_help()
         sys.exit(1)
 
+    if not (0.0 <= args.wip_progress < 100.0):
+        parser.error("--wip-progress must be between 0 and 100 (exclusive of 100)")
+    if args.wip_progress and not args.include_wip:
+        parser.error("--wip-progress requires --include-wip (it discounts the board's WIP cards)")
+
     if args.cache_ttl < 0:
         parser.error("--cache-ttl must be 0 or greater")
 
@@ -469,6 +482,7 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     )
 
     unowned_left_out = 0
+    wip_done = 0.0
     unplanned_left_out = 0
     if include_board:
         target_cards = board_cards
@@ -492,6 +506,8 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
             include_backlog=args.include_backlog,
         )
         target_score += sum(pts for pts, _matched, _skipped in board_breakdown.values())
+        wip_done = wip_done_points(board_breakdown.get("wip"), args.wip_progress)
+        target_score -= wip_done
         if args.uniform_size is None:
             board_sizes = count_board_sizes(
                 target_cards, args.include_todo, args.include_wip, args.include_backlog
@@ -613,6 +629,8 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         if unplanned_left_out:
             skip_warnings.append(s["console_board_unplanned_skipped"].format(n=unplanned_left_out))
         sources = f"  ({' + '.join(board_sources)})" if board_sources else ""
+        if wip_done:
+            sources += "  " + s["mix_wip_progress"].format(n=f"{wip_done:g}", pct=args.wip_progress)
         print(f"   {s['param_target']:<{label_width}}: {target_score:g} pts  ({mix}){sources}")
         for warning in skip_warnings:
             print(f"   ⚠️  {warning}")
@@ -658,6 +676,7 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
             xlarge=args.xlarge, points=args.points,
             board_todo=board_breakdown.get("todo"), board_wip=board_breakdown.get("wip"),
             board_backlog=board_breakdown.get("backlog"),
+            wip_progress=args.wip_progress,
             board_sizes=board_sizes,
             annot_file=args.annotations,
             n_simulations=args.simulations,

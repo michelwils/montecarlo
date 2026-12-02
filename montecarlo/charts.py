@@ -11,6 +11,7 @@ import numpy as np
 matplotlib.use("Agg")
 
 from .constants import DEFAULT_OUTPUT_DIR
+from .kanbanzone_api import wip_done_points
 from .loaders import (
     OwnerFilter,
     apply_window_weeks,
@@ -427,6 +428,7 @@ def make_charts(
     board_wip: tuple[float, int, int] | None = None,
     board_backlog: tuple[float, int, int] | None = None,
     board_sizes: dict[str, int] | None = None,
+    wip_progress: float = 0.0,
     annot_file: str | None = None,
     n_simulations: int = 10_000,
     lang: str = "en",
@@ -503,6 +505,10 @@ def make_charts(
         if board_backlog is not None:
             pts, matched, _skipped = board_backlog
             mix_parts.append(s["mix_board_backlog"].format(n=f"{pts:g}", count=matched))
+    if wip_progress:
+        wip_done = wip_done_points(board_wip, wip_progress)
+        if wip_done:
+            mix_parts.append(s["mix_wip_progress"].format(n=f"{wip_done:g}", pct=wip_progress))
     if not mix_parts:
         mix_str = "—"
     elif len(mix_parts) == 1:
@@ -510,8 +516,11 @@ def make_charts(
     else:
         # Pad the first line with 2 spaces — the same width as the "+ "
         # prefix on every following line — so item counts/labels line up
-        # instead of the first one sitting flush left of the rest.
-        mix_str = "  " + mix_parts[0] + "".join(f"\n+ {p}" for p in mix_parts[1:])
+        # instead of the first one sitting flush left of the rest. The WIP
+        # progress line carries its own "−" sign instead of the "+".
+        mix_str = "  " + mix_parts[0] + "".join(
+            f"\n{p}" if p.startswith("−") else f"\n+ {p}" for p in mix_parts[1:]
+        )
 
     loader     = get_loader(filepath)
     format_str = loader.FORMAT_NAME if loader else Path(filepath).suffix.lstrip(".")

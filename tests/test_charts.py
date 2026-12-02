@@ -181,6 +181,19 @@ class TestSensitivityExclusions:
             plt.close(figure)
 
 
+class TestWipProgressMix:
+    def test_progress_shows_as_a_minus_line_in_the_mix(self, tmp_path, monkeypatch):
+        captured = {}
+        monkeypatch.setattr("montecarlo.charts._draw_params_panel",
+                            lambda *args, **kwargs: captured.update(kwargs))
+        make_charts(
+            np.array([3.0, 4.0]), np.array([10.0, 12.0]), 4.0, 5, None, None, None, 25,
+            SAMPLE_KANBAN_CSV, output_dir=str(tmp_path), lang="fr",
+            board_wip=(8.0, 2, 0), board_sizes={"Medium": 1, "Large": 1}, wip_progress=50,
+        )
+        assert captured["mix_str"] == "  1 × Moyen\n+ 1 × Grand\n−4 pts (en cours, fait à 50 %)"
+
+
 class TestMakeCharts:
     def _run(self, tmp_path, weeks_arr, items_arr, **overrides):
         kwargs = dict(

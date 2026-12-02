@@ -1084,6 +1084,46 @@ class TestUnownedBoardTarget:
         assert self._target(monkeypatch, "--xowners", "bob") == SCORES["Small"]
 
 
+class TestWipProgress:
+    CARDS = [
+        {"columnState": state, "customFields": [{"label": "Size", "value": size}]}
+        for state, size in [("Start", "Small"), ("In Progress", "Medium"), ("Buffer", "Large")]
+    ] + [{"doneAt": "2026-03-16T10:00:00Z", "customFields": [{"label": "Size", "value": "Small"}]}]
+
+    def _run(self, monkeypatch, *flags):
+        captured = {}
+        monkeypatch.setattr("montecarlo.cli.fetch_cards", lambda *args, **kwargs: self.CARDS)
+        monkeypatch.setattr("montecarlo.cli.make_charts",
+                            lambda *args, **kwargs: captured.update(target=args[2], **kwargs))
+        monkeypatch.setattr("sys.argv", [
+            "monte_carlo.py", "--board", "b", "--api-key", "k", "-w", "2", "-n", "50", *flags,
+        ])
+        main()
+        return captured
+
+    def test_only_the_remaining_share_of_wip_is_simulated(self, monkeypatch, capsys):
+        captured = self._run(monkeypatch, "--include-todo", "--include-wip", "--wip-progress", "25")
+        # Small 1 + (Medium 3 + Large 5) × 75 %.
+        assert captured["target"] == 1 + 8 * 0.75
+        assert captured["wip_progress"] == 25
+        assert "7 pts  (0×X-Small + 1×Small + 1×Medium + 1×Large + 0×X-Large)  " \
+               "−2 pts (WIP 25% done)" in capsys.readouterr().out
+
+    def test_no_progress_keeps_the_whole_wip(self, monkeypatch):
+        assert self._run(monkeypatch, "--include-wip")["target"] == 8
+
+    @pytest.mark.parametrize("flags,message", [
+        (["--include-todo", "--wip-progress", "50"], "requires --include-wip"),
+        (["--include-wip", "--wip-progress", "100"], "between 0 and 100"),
+        (["--include-wip", "--wip-progress", "-5"], "between 0 and 100"),
+    ])
+    def test_invalid_use_is_a_usage_error(self, monkeypatch, capsys, flags, message):
+        with pytest.raises(SystemExit) as exc:
+            self._run(monkeypatch, *flags)
+        assert exc.value.code == 2
+        assert message in capsys.readouterr().err
+
+
 class TestRemainingCliPaths:
     def test_owner_filter_on_txt_totals_is_a_usage_error(self, tmp_path, monkeypatch, capsys):
         path = tmp_path / "throughput.txt"
