@@ -287,15 +287,24 @@ class KanbanZoneCSVLoader(ThroughputLoader):
         owner_filter: OwnerFilter | None = None,
     ) -> dict[date, float]:
         daily: dict[date, float] = defaultdict(float)
+        # Latest completion of any card, before the owner, size, window and
+        # unplanned filters: the history runs up to it (absent --window-end),
+        # so weeks where the kept cards delivered nothing still count as 0.
+        last_done: date | None = None
         with open(filepath, newline="", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
             if owner_filter and not set(OWNER_COLUMNS).intersection(reader.fieldnames or []):
                 raise OwnerFilterError("--owners/--xowners require an Owners, Owner, or Members CSV column")
             for row in reader:
-                if owner_filter and not owner_filter.keeps(card_owner_labels(row, OWNER_COLUMNS)):
-                    continue
                 done_raw = row.get("Done At", "").strip()
                 if not done_raw:
+                    continue
+                d = parse_date(done_raw)
+                if d is None:
+                    continue
+                if last_done is None or d > last_done:
+                    last_done = d
+                if owner_filter and not owner_filter.keeps(card_owner_labels(row, OWNER_COLUMNS)):
                     continue
                 if uniform_size is not None:
                     points = uniform_size
@@ -304,9 +313,6 @@ class KanbanZoneCSVLoader(ThroughputLoader):
                     if envergure not in ALL_SCORES:
                         continue
                     points = ALL_SCORES[envergure]
-                d = parse_date(done_raw)
-                if d is None:
-                    continue
                 if window_start is not None and d < window_start:
                     continue
                 if window_end is not None and d > window_end:
@@ -325,7 +331,9 @@ class KanbanZoneCSVLoader(ThroughputLoader):
             monday = d - timedelta(days=d.weekday())
             weekly[monday] += v
 
-        weekly = _fill_zero_weeks(weekly, start=window_start, end=window_end)
+        weekly = _fill_zero_weeks(
+            weekly, start=window_start, end=window_end if window_end is not None else last_done,
+        )
         weekly = apply_window_weeks(weekly, window_weeks)
 
         return dict(weekly)

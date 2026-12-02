@@ -71,7 +71,7 @@ The chart is saved in the `output/` directory as `monte_carlo - livr YYYY-MM-DD 
 | `-w` | `--weeks`         | *(required)*  | Simulation duration in weeks (or use `-e`; if both are given, the last one wins) |
 | `-e` | `--target-date`   | none          | Target delivery date (`YYYY-MM-DD`) instead of `-w`; weeks = ceil((target − start) / 7 days) |
 | `-W` | `--window`        | all           | Most recent N history weeks to use |
-|      | `--window-start`  | none          | First completion date included in history (`YYYY-MM-DD`; not with `-W`). Without `--window-end`, runs through the latest available date |
+|      | `--window-start`  | none          | First completion date included in history (`YYYY-MM-DD`; not with `-W`). Without `--window-end`, runs through the week of the latest completed card |
 |      | `--window-end`    | none          | Last completion date included in history (`YYYY-MM-DD`; not with `-W`). Without `--window-start`, starts from the earliest available date |
 |      | `--exclude-periods` | none        | Exclude whole history weeks touched by inclusive `YYYY-MM-DD:YYYY-MM-DD` ranges; accepts multiple ranges |
 | `-G` | `--chart-weeks`   | `26`          | Weeks shown in the sensitivity chart (0 = all) |
@@ -244,6 +244,8 @@ Custom field names are set per-board, so English names are accepted, along with 
 Calendar weeks with no completions between the first and last delivered item count as 0 pts of throughput — they are not skipped. Omitting them would silently inflate the average throughput and destabilize the sensitivity chart's small history windows.
 
 If an optional `CF Exception` (or `CF Prioritaire`) column is present, flagged cards are excluded from throughput entirely — any value other than an explicit "no" (`false`, `non`, `0`, or empty) counts as flagged, since the field isn't always a plain boolean: on some boards it's a multi-select reason tag (e.g. `Doublon`, `Incomplet`, `Annulé`, `Abandonné`, `Reporté`) rather than `true`/`false`. These are Kanban Zone's exceptions that bypass the normal planning process (ad hoc / unplanned work) — since the simulation's target is built only from planned items, counting historical ad hoc work would overstate how much capacity is actually available for what you're forecasting.
+
+Absent `--window-end`, the history runs through the week of the latest completed card of any kind, before owner, size and unplanned filters. A week where the kept cards delivered nothing therefore counts as 0 even at the end of the history, instead of being dropped (which would make the forecast optimistic).
 
 **Example file:** `exemples/kanban_zone.csv`
 

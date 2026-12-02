@@ -456,7 +456,7 @@ class TestResolveDataFile:
     ])
     def test_owner_filters_apply_to_api_history_and_targets(self, monkeypatch, flags, expected_count, unowned):
         from montecarlo.kanbanzone_api import compute_board_target
-        from montecarlo.loaders import load_throughput_auto
+        from montecarlo.loaders import OwnerFilter, load_throughput_auto
 
         cards = [
             {
@@ -478,7 +478,7 @@ class TestResolveDataFile:
         path, filtered = resolve_data_file(args, EN)
         try:
             assert len(filtered) == expected_count
-            weekly = load_throughput_auto(path, None)
+            weekly = load_throughput_auto(path, None, owner_filter=OwnerFilter(args.owners, args.xowners))
             assert list(weekly.values()) == [float(expected_count)]
             assert compute_board_target(filtered, True, False)["todo"] == (float(expected_count), expected_count, 0)
         finally:
@@ -989,6 +989,15 @@ class TestOwnerFilterReporting:
         captured = capsys.readouterr()
         assert "1.0 pts/wk." in captured.out
         assert "matches no card owner" not in captured.err
+
+    def test_other_owners_later_cards_extend_the_history_with_zeros(self, monkeypatch, capsys):
+        cards = self.CARDS + [
+            {"owner": "laurie.harvey@fsaa.ulaval.ca", "doneAt": "2026-03-30T10:00:00Z",
+             "customFields": [{"label": "Size", "value": "Medium"}]},
+        ]
+        self._board(monkeypatch, cards, "--owners", "verreault")
+        # Weeks of 03-16 (1 pt), 03-23 (0) and 03-30 (0): 1 / 3 pts per week.
+        assert "0.3 pts/wk." in capsys.readouterr().out
 
     def test_unmatched_term_warns_with_the_owners_found(self, monkeypatch, capsys):
         self._board(monkeypatch, self.CARDS, "--owners", "verreault", "--xowners", "Nobody")

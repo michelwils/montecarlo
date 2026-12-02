@@ -195,11 +195,14 @@ def resolve_data_file(
             print(f"\n💾 {s['console_cache_hit'].format(minutes=cache_age / 60)}")
         if owner_filter is None:
             owner_filter = OwnerFilter(args.owners, args.xowners)
+        # The CSV keeps every card: the loader applies the owner filter
+        # itself, and needs the other owners' completions to know how far
+        # the history runs. Only the board target (--include-todo/...),
+        # computed from the returned cards, needs them filtered here.
+        path = write_cards_as_csv(cards)
         if owner_filter:
-            # Filtered here too (not only by the loader) because the
-            # board target (--include-todo/...) is computed from these cards.
             cards = [card for card in cards if owner_filter.keeps(card_owner_labels(card, OWNER_KEYS))]
-        return write_cards_as_csv(cards), cards
+        return path, cards
 
     if args.file is not None:
         if not Path(args.file).exists():

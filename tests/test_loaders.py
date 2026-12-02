@@ -168,6 +168,31 @@ class TestKanbanZoneCSVLoader:
         path.write_text(f"Done At,CF Size,{column}\n2026-03-16,Small,Alice\n", encoding="utf-8")
         assert load_throughput_auto(str(path), None, owner_filter=OwnerFilter(["Alice"])) == {date(2026, 3, 16): 1.0}
 
+    @pytest.mark.parametrize("last_card", [
+        "2026-03-30,Small,Bob,",         # another owner's card
+        "2026-03-30,Small,Alice,true",   # unplanned work
+        "2026-03-30,,Alice,",            # unsized card
+    ])
+    def test_history_runs_to_the_latest_completion_of_any_card(self, tmp_path, last_card):
+        path = tmp_path / "owners.csv"
+        path.write_text(
+            "Done At,CF Size,Members,CF Exception\n2026-03-16,Small,Alice,\n" + last_card + "\n",
+            encoding="utf-8",
+        )
+        weekly = load_throughput_auto(str(path), None, owner_filter=OwnerFilter(["Alice"]))
+        assert weekly == {date(2026, 3, 16): 1.0, date(2026, 3, 23): 0.0, date(2026, 3, 30): 0.0}
+
+    def test_window_end_still_bounds_the_history(self, tmp_path):
+        path = tmp_path / "owners.csv"
+        path.write_text(
+            "Done At,CF Size,Members\n2026-03-16,Small,Alice\n2026-04-13,Small,Bob\n",
+            encoding="utf-8",
+        )
+        weekly = load_throughput_auto(
+            str(path), None, window_end=date(2026, 3, 29), owner_filter=OwnerFilter(["Alice"]),
+        )
+        assert weekly == {date(2026, 3, 16): 1.0, date(2026, 3, 23): 0.0}
+
     def test_owner_filter_requires_ownership_column(self, kanban_csv):
         path = kanban_csv([("2026-03-16", "Small")])
         with pytest.raises(ValueError, match="CSV column"):
