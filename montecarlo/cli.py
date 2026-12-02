@@ -277,161 +277,173 @@ class _StoreDuration(argparse.Action):
         setattr(namespace, "target_date" if self.dest == "weeks" else "weeks", None)
 
 
+_USAGE = (
+    "%(prog)s [@CONFIG] (-w WEEKS | -e DATE) TARGET [options]\n"
+    "       %(prog)s --configs FILE [FILE ...] [options]\n"
+    "       %(prog)s --formats"
+)
+
+_EPILOG = """\
+TARGET is the work left to deliver: any mix of -t/-s/-m/-l/-x/-p, plus the
+board's own cards with --include-todo/--include-wip/--include-backlog.
+
+Examples:
+  %(prog)s -f data/kanban_zone.csv -m 5 -l 2 -w 10
+  %(prog)s --board ID --include-todo --include-wip --wip-progress 50 -e 2026-12-18
+  %(prog)s @data/team.conf -c 80 90          (a config file, plus overrides)
+
+Save frequently used options in a file, one "flag value" per line, and reuse
+it with @path/to/file (see exemples/run.conf). Later flags override earlier
+ones. Dependencies: pip install -r requirements.txt
+"""
+
+
+def _help_formatter(prog: str) -> argparse.HelpFormatter:
+    return argparse.RawDescriptionHelpFormatter(prog, max_help_position=30)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = _ConfigArgumentParser(
+        usage=_USAGE,
         description="Monte Carlo simulation for software delivery forecasting.",
-        epilog="Dependencies: pip install -r requirements.txt\n"
-               "Save frequently-used options in a file and reuse them with "
-               "'@path/to/file' (see exemples/run.conf); combine with more "
-               "flags on the command line to override just those.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=_EPILOG,
+        formatter_class=_help_formatter,
         fromfile_prefix_chars="@",
     )
-    p.add_argument("-f", "--file", default=None,
-                   help=f"Data file (CSV or TXT). Default: {DEFAULT_FILE} then {DEFAULT_THROUGHPUT_TXT}. "
-                        "Not used with --board.")
-    p.add_argument("--board", type=str, default=None,
-                   help="Fetch cards directly from the Kanban Zone API for this board's "
-                        "publicId, instead of a CSV export. Requires an API key (see "
-                        "--api-key). Not used with -f/--file.")
-    p.add_argument("--api-key", type=str, default=None,
-                   help=f"Kanban Zone API key, used with --board. Prefer setting the "
-                        f"{API_KEY_ENV_VAR} environment variable instead of this flag, so the "
-                        "key isn't stored in shell history or a config file.")
-    p.add_argument("--include-archived", action="store_true",
-                   help="With --board, also fetch archived cards (default: active cards only)")
-    p.add_argument("--owners", nargs="+", default=None, metavar="OWNER",
-                   help="Keep cards matching any listed owner (case-insensitive). "
-                        "Unowned cards are kept in the history, but left out of a board-derived "
-                        "target (see --include-unowned). Quote names containing spaces. "
-                        "Applies to CSV and --board.")
-    p.add_argument("--xowners", nargs="+", default=None, metavar="OWNER",
-                   help="Exclude cards matching any listed owner (case-insensitive). "
-                        "Takes precedence over --owners. Unowned cards are treated as with --owners.")
-    p.add_argument("--include-unowned", action="store_true",
-                   help="With --owners/--xowners, also count unowned cards in the target from "
-                        "--include-todo/--include-wip/--include-backlog (default: left out, so "
-                        "unassigned work isn't added to every owner's forecast).")
-    p.add_argument("--hide-unplanned", action="store_true",
-                   help="Don't stack priority/exception (CF Prioritaire/CF Exception) points on the "
-                        "chart's history bars. They're shown by default, for context only: the "
-                        "simulation never uses them.")
-    p.add_argument("--hide-unplanned", action="store_true",
-                   help="Don't stack priority/exception (CF Prioritaire/CF Exception) points on the "
-                        "chart's history bars. They're shown by default, for context only: the "
-                        "simulation never uses them.")
-    p.add_argument("--cache-ttl", type=float, default=DEFAULT_CACHE_TTL_MINUTES,
+
+    g = p.add_argument_group("data source")
+    g.add_argument("-f", "--file", default=None,
+                   help=f"CSV or TXT data file (default: {DEFAULT_FILE}, then "
+                        f"{DEFAULT_THROUGHPUT_TXT}). Not used with --board.")
+    g.add_argument("--board", type=str, default=None, metavar="ID",
+                   help="Read cards from the Kanban Zone API for this board's publicId "
+                        "instead of a CSV export.")
+    g.add_argument("--api-key", type=str, default=None, metavar="KEY",
+                   help=f"Kanban Zone API key for --board. Prefer the {API_KEY_ENV_VAR} "
+                        "environment variable, kept out of shell history and config files.")
+    g.add_argument("--include-archived", action="store_true",
+                   help="With --board, also fetch archived cards.")
+    g.add_argument("--cache-ttl", type=float, default=DEFAULT_CACHE_TTL_MINUTES,
                    metavar="MINUTES",
-                   help="With --board, reuse cards fetched within the last MINUTES minutes "
-                        "instead of calling the API again "
-                        f"(default: {DEFAULT_CACHE_TTL_MINUTES:g}; 0 disables the cache)")
-    p.add_argument("--refresh", action="store_true",
-                   help="With --board, ignore any cached cards and fetch fresh ones "
-                        "(the cache is updated)")
-    p.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR,
-                   help=f"Directory for cached API responses (default: {DEFAULT_CACHE_DIR})")
-    p.add_argument("--include-todo", action="store_true",
-                   help="Add every card committed and queued to start soon (Kanban Zone's "
-                        "'Start' column state — not 'Backlog', an uncommitted pool) to the "
-                        "target, on top of -t/-s/-m/-l/-x/-p. Requires --board.")
-    p.add_argument("--include-wip", action="store_true",
-                   help="Add every card currently in progress (Kanban Zone's 'In Progress'/"
-                        "'Buffer' column states, i.e. WIP) to the target, on top of "
-                        "-t/-s/-m/-l/-x/-p. Requires --board.")
-    p.add_argument("--wip-progress", type=float, default=0.0, metavar="PCT",
-                   help="Estimated average completion (0-99) of the WIP cards added by "
-                        "--include-wip (default: 0); only the remaining share is simulated.")
-    p.add_argument("--include-backlog", action="store_true",
-                   help="Add every card in the uncommitted, not-yet-scheduled 'Backlog' column "
-                        "state to the target, on top of -t/-s/-m/-l/-x/-p (and "
-                        "--include-todo/--include-wip, if used). Requires --board.")
-    p.add_argument("-U", "--uniform-size", type=float, default=None,
-                   metavar="POINTS",
-                   help="Count every completed card as worth this many points, ignoring "
-                        "CF Size/CF Envergure entirely — for a Kanban Zone CSV/API source "
-                        "with no size field, where every card is treated as equivalent.")
-    p.add_argument("-w", "--weeks", type=int, default=None, action=_StoreDuration,
-                   help="Simulation duration in weeks (required, unless -e/--target-date is used). "
-                        "Whichever of -w/-e comes last wins, so either one on the command line "
-                        "overrides the other in an @config file.")
-    p.add_argument("-e", "--target-date", type=str, default=None, action=_StoreDuration,
-                   help="Target delivery date (YYYY-MM-DD) instead of -w/--weeks; "
-                        "weeks is derived as the ceiling of (target date - start date) / 7 days")
-    p.add_argument("-W", "--window", type=int, default=None,
-                   help="Number of most recent history weeks to use (default: all)")
-    p.add_argument("--window-start", type=str, default=None,
-                   help="First completion date included in historical data (YYYY-MM-DD); "
-                        "if --window-end is omitted, data runs through the latest available date")
-    p.add_argument("--window-end", type=str, default=None,
-                   help="Last completion date included in historical data (YYYY-MM-DD); "
-                        "if --window-start is omitted, data starts from the earliest available date")
-    p.add_argument("--exclude-periods", type=_parse_excluded_period, nargs="+", default=None,
+                   help="With --board, reuse cards fetched within this many minutes "
+                        f"(default: {DEFAULT_CACHE_TTL_MINUTES:g}; 0 disables the cache).")
+    g.add_argument("--refresh", action="store_true",
+                   help="With --board, ignore the cache and fetch fresh cards.")
+    g.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR, metavar="DIR",
+                   help=f"Directory for cached API responses (default: {DEFAULT_CACHE_DIR}).")
+    g.add_argument("-U", "--uniform-size", type=float, default=None, metavar="POINTS",
+                   help="Count every card as this many points, ignoring CF Size/CF Envergure "
+                        "(for boards without a size field).")
+
+    g = p.add_argument_group(
+        "card filters",
+        "Apply to CSV and --board. Unowned cards stay in the history, but are left\n"
+        "out of a board-derived target.",
+    )
+    g.add_argument("--owners", nargs="+", default=None, metavar="OWNER",
+                   help="Keep cards matching any listed owner (name or email, ignoring case "
+                        "and accents). Quote names containing spaces.")
+    g.add_argument("--xowners", nargs="+", default=None, metavar="OWNER",
+                   help="Leave out cards matching any listed owner; wins over --owners.")
+    g.add_argument("--include-unowned", action="store_true",
+                   help="With an owner filter, also count unowned board cards in the target.")
+
+    g = p.add_argument_group(
+        "target: work left to deliver",
+        "Sizes count 0.5, 1, 3, 5 and 8 points. Board cards flagged CF Prioritaire\n"
+        "or CF Exception are never counted.",
+    )
+    g.add_argument("-t", "--tiny", type=int, default=0, metavar="N",
+                   help="X-Small items.")
+    g.add_argument("-s", "--small", type=int, default=0, metavar="N",
+                   help="Small items.")
+    g.add_argument("-m", "--medium", type=int, default=0, metavar="N",
+                   help="Medium items.")
+    g.add_argument("-l", "--large", type=int, default=0, metavar="N",
+                   help="Large items.")
+    g.add_argument("-x", "--xlarge", type=int, default=0, metavar="N",
+                   help="X-Large items.")
+    g.add_argument("-p", "--points", type=int, default=0, metavar="N",
+                   help="Extra points.")
+    g.add_argument("--include-todo", action="store_true",
+                   help="Add the board's 'Start' cards (committed, queued). Requires --board.")
+    g.add_argument("--include-wip", action="store_true",
+                   help="Add the board's 'In Progress'/'Buffer' cards. Requires --board.")
+    g.add_argument("--wip-progress", type=float, default=0.0, metavar="PCT",
+                   help="Estimated average completion of those WIP cards, 0-99 (default: 0); "
+                        "only the remaining share is simulated. Requires --include-wip.")
+    g.add_argument("--include-backlog", action="store_true",
+                   help="Add the board's 'Backlog' cards (uncommitted pool). Requires --board.")
+
+    g = p.add_argument_group("duration (-w or -e is required; the last one given wins)")
+    g.add_argument("-w", "--weeks", type=int, default=None, action=_StoreDuration,
+                   metavar="WEEKS",
+                   help="Simulation length in weeks.")
+    g.add_argument("-e", "--target-date", type=str, default=None, action=_StoreDuration,
+                   metavar="DATE",
+                   help="Target delivery date (YYYY-MM-DD); weeks are counted from the start date.")
+    g.add_argument("-d", "--start-date", type=str, default=None, metavar="DATE",
+                   help="Simulation start date (YYYY-MM-DD; default: next Monday).")
+    g.add_argument("-v", "--days-off", type=int, default=0, metavar="DAYS",
+                   help="Working days lost to vacation, sick leave or holidays.")
+
+    g = p.add_argument_group(
+        "history (default: all of it)",
+        "Throughput excludes cards flagged CF Prioritaire/CF Exception.",
+    )
+    g.add_argument("-W", "--window", type=int, default=None, metavar="WEEKS",
+                   help="Use only the most recent WEEKS weeks. Not with --window-start/-end.")
+    g.add_argument("--window-start", type=str, default=None, metavar="DATE",
+                   help="First completion date used (YYYY-MM-DD).")
+    g.add_argument("--window-end", type=str, default=None, metavar="DATE",
+                   help="Last completion date used (YYYY-MM-DD; default: the latest card).")
+    g.add_argument("--exclude-periods", type=_parse_excluded_period, nargs="+", default=None,
                    metavar="START:END",
-                   help="Exclude inclusive YYYY-MM-DD:YYYY-MM-DD ranges from history. "
-                        "Every calendar week touched is removed after selecting the history "
-                        "window, without replacement. Accepts multiple ranges.")
-    p.add_argument("-G", "--chart-weeks", type=int, default=26,
-                   metavar="N",
-                   help="Weeks shown in the bottom chart (default: 26 ≈ 6 months, 0 = all)")
-    p.add_argument("-t", "--tiny", type=int, default=0,
-                   help="Number of X-Small items to deliver")
-    p.add_argument("-s", "--small", type=int, default=0,
-                   help="Number of Small items to deliver")
-    p.add_argument("-m", "--medium", type=int, default=0,
-                   help="Number of Medium items to deliver")
-    p.add_argument("-l", "--large", type=int, default=0,
-                   help="Number of Large items to deliver")
-    p.add_argument("-x", "--xlarge", type=int, default=0,
-                   help="Number of X-Large items to deliver")
-    p.add_argument("-p", "--points", type=int, default=0,
-                   help="Extra points added directly to the target")
-    p.add_argument("-d", "--start-date", type=str, default=None,
-               help="Simulation start date (format: YYYY-MM-DD)")
-    p.add_argument("-v", "--days-off", type=int, default=0,
-                   help="Non-working days to subtract (vacation, sick leave, public holidays…)")
-    p.add_argument("-u", "--unplanned-ratio", type=float, default=0.0,
-                   metavar="0-1",
-                   help="Fraction of weekly throughput to discount for unplanned/ad hoc work "
-                        "that can't be forecast (default: 0). Kanban Zone CSVs with a "
-                        "'CF Exception'/'CF Prioritaire' field already exclude that work "
-                        "automatically; use this for plain-text throughput files, or to add "
-                        "extra margin.")
-    p.add_argument("-n", "--simulations", type=int, default=N_SIMULATIONS,
-                   metavar="N",
-                   help=f"Number of Monte Carlo simulations (default: {N_SIMULATIONS:,})")
-    p.add_argument("-c", "--certainties", type=int, nargs="+", default=[80],
-                   metavar="PCT",
-                   help="Certainty levels to display, e.g. --certainties 80 90 95 (default: 80)")
-    p.add_argument("-a", "--annotations", default=None,
-                   help=f"CSV annotations file (default: {DEFAULT_ANNOTATIONS_FILE} if present)")
-    p.add_argument("-o", "--output-dir", default=DEFAULT_OUTPUT_DIR,
-                   help=f"Directory for generated charts (default: {DEFAULT_OUTPUT_DIR})")
-    p.add_argument("-P", "--output-prefix", type=str, default=None,
-                   help="Prefix for the generated chart's filename (default: 'monte_carlo', "
-                        "or the config file's own name when using --configs)")
+                   help="Drop every week touched by these inclusive YYYY-MM-DD:YYYY-MM-DD "
+                        "ranges, without replacing them.")
+    g.add_argument("-u", "--unplanned-ratio", type=float, default=0.0, metavar="0-1",
+                   help="Share of weekly throughput to set aside for unplanned work "
+                        "(default: 0). Mainly for TXT data, which can't flag it per card.")
+
+    g = p.add_argument_group("simulation")
+    g.add_argument("-n", "--simulations", type=int, default=N_SIMULATIONS, metavar="N",
+                   help=f"Number of runs (default: {N_SIMULATIONS:,}).")
+    g.add_argument("-c", "--certainties", type=int, nargs="+", default=[80], metavar="PCT",
+                   help="Certainty levels to show, e.g. -c 80 90 95 (default: 80).")
+
+    g = p.add_argument_group("chart and output")
+    g.add_argument("-G", "--chart-weeks", type=int, default=26, metavar="N",
+                   help="Weeks shown in the bottom chart (default: 26; 0 = all).")
+    g.add_argument("--hide-unplanned", action="store_true",
+                   help="Don't stack CF Prioritaire/CF Exception points on the history bars "
+                        "(shown by default, for context only).")
+    g.add_argument("-a", "--annotations", default=None, metavar="FILE",
+                   help=f"Annotations CSV (default: {DEFAULT_ANNOTATIONS_FILE} if present).")
+    g.add_argument("--lang", choices=list(CHART_STRINGS.keys()), default="en",
+                   help="Chart and console language (default: en).")
+    g.add_argument("-T", "--title", type=str, default=None,
+                   help="Chart title.")
+    g.add_argument("-D", "--description", type=str, default=None, metavar="TEXT",
+                   help="Subtitle shown below the title.")
+    g.add_argument("-o", "--output-dir", default=DEFAULT_OUTPUT_DIR, metavar="DIR",
+                   help=f"Chart directory (default: {DEFAULT_OUTPUT_DIR}).")
+    g.add_argument("-P", "--output-prefix", type=str, default=None, metavar="PREFIX",
+                   help="Filename prefix (default: 'monte_carlo', or the config file's "
+                        "name with --configs).")
     _filename_format_help = (
-        "Template for the generated chart's filename (without extension). "
-        "Placeholders: {prefix} {date} {target} {prob} {timestamp} {weeks} "
-        "{simulations} — date/target/prob/weeks/simulations are the target "
-        "delivery date, target volume, delivery probability, simulation "
-        "duration and simulation count; all support Python format specs, "
-        "e.g. {target:.0f} or {timestamp:%Y%m%d} "
-        f"(default: '{DEFAULT_FILENAME_FORMAT}')"
+        "Filename template, without extension. Placeholders: {prefix} {date} {target} "
+        "{prob} {timestamp} {weeks} {simulations}, with Python format specs such as "
+        f"{{target:.0f}} or {{timestamp:%Y%m%d}} (default: '{DEFAULT_FILENAME_FORMAT}')."
     ).replace("%", "%%")  # argparse help strings are themselves %-formatted
-    p.add_argument("--filename-format", type=str, default=None, metavar="TEMPLATE",
+    g.add_argument("--filename-format", type=str, default=None, metavar="TEMPLATE",
                    help=_filename_format_help)
-    p.add_argument("--configs", type=str, nargs="+", default=None, metavar="FILE",
-                   help="Run each of these @config files as a separate simulation in one "
-                        "invocation. Combine with other flags on the command line to apply "
-                        "them to every run, e.g. '--configs a.conf b.conf --lang fr -n 500'.")
-    p.add_argument("--lang", choices=list(CHART_STRINGS.keys()), default="en",
-                   help="Language for the generated chart (default: en)")
-    p.add_argument("-T", "--title", type=str, default=None,
-                   help="Custom chart title (default: language-specific title)")
-    p.add_argument("-D", "--description", type=str, default=None,
-                   help="Optional subtitle/description shown below the chart title")
-    p.add_argument("--formats", action="store_true",
-                   help="List supported data formats and exit")
+
+    g = p.add_argument_group("other")
+    g.add_argument("--configs", type=str, nargs="+", default=None, metavar="FILE",
+                   help="Run each config file as its own simulation; other flags apply to "
+                        "every run, e.g. --configs a.conf b.conf --lang fr.")
+    g.add_argument("--formats", action="store_true",
+                   help="List supported data formats and exit.")
     return p
 
 

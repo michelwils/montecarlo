@@ -1124,6 +1124,19 @@ class TestWipProgress:
         assert message in capsys.readouterr().err
 
 
+class TestHelp:
+    def test_options_are_grouped_by_topic(self):
+        help_text = build_parser().format_help()
+        headings = ["\n" + heading for heading in (
+            "data source:", "card filters:", "target: work left to deliver:",
+            "duration", "history", "simulation:", "chart and output:", "other:",
+        )]
+        positions = [help_text.index(heading) for heading in headings]
+        assert positions == sorted(positions)
+        assert help_text.index("--wip-progress") > help_text.index("target: work left")
+        assert help_text.startswith("usage: ") and "(-w WEEKS | -e DATE) TARGET" in help_text
+
+
 class TestRemainingCliPaths:
     def test_owner_filter_on_txt_totals_is_a_usage_error(self, tmp_path, monkeypatch, capsys):
         path = tmp_path / "throughput.txt"
