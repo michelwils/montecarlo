@@ -25,6 +25,7 @@ from .kanbanzone_api import (
     KanbanZoneAPIError,
     compute_board_target,
     count_board_sizes,
+    count_unplanned_board_cards,
     fetch_cards,
     fetch_cards_cached,
     write_cards_as_csv,
@@ -310,6 +311,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="With --owners/--xowners, also count unowned cards in the target from "
                         "--include-todo/--include-wip/--include-backlog (default: left out, so "
                         "unassigned work isn't added to every owner's forecast).")
+    p.add_argument("--hide-unplanned", action="store_true",
+                   help="Don't stack priority/exception (CF Prioritaire/CF Exception) points on the "
+                        "chart's history bars. They're shown by default, for context only: the "
+                        "simulation never uses them.")
     p.add_argument("--cache-ttl", type=float, default=DEFAULT_CACHE_TTL_MINUTES,
                    metavar="MINUTES",
                    help="With --board, reuse cards fetched within the last MINUTES minutes "
@@ -464,6 +469,7 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     )
 
     unowned_left_out = 0
+    unplanned_left_out = 0
     if include_board:
         target_cards = board_cards
         if owner_filter and not args.include_unowned:
@@ -478,6 +484,9 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
                     include_backlog=args.include_backlog,
                 ).values()
             )
+        unplanned_left_out = count_unplanned_board_cards(
+            board_cards, args.include_todo, args.include_wip, args.include_backlog,
+        )
         board_breakdown = compute_board_target(
             target_cards, args.include_todo, args.include_wip, args.uniform_size,
             include_backlog=args.include_backlog,
@@ -601,6 +610,8 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
                 skip_warnings.append(s[skip_key].format(n=skipped))
         if unowned_left_out:
             skip_warnings.append(s["console_board_unowned_skipped"].format(n=unowned_left_out))
+        if unplanned_left_out:
+            skip_warnings.append(s["console_board_unplanned_skipped"].format(n=unplanned_left_out))
         sources = f"  ({' + '.join(board_sources)})" if board_sources else ""
         print(f"   {s['param_target']:<{label_width}}: {target_score:g} pts  ({mix}){sources}")
         for warning in skip_warnings:
@@ -642,6 +653,7 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
             source_label=source_label,
             exclude_periods=args.exclude_periods,
             owner_filter=owner_filter,
+            show_unplanned=not args.hide_unplanned,
             tiny=args.tiny, small=args.small, medium=args.medium, large=args.large,
             xlarge=args.xlarge, points=args.points,
             board_todo=board_breakdown.get("todo"), board_wip=board_breakdown.get("wip"),

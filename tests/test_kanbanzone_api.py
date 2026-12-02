@@ -11,6 +11,7 @@ from montecarlo.kanbanzone_api import (
     cards_to_csv_rows,
     compute_board_target,
     count_board_sizes,
+    count_unplanned_board_cards,
     fetch_cards,
     fetch_cards_cached,
     write_cards_as_csv,
@@ -128,6 +129,15 @@ class TestCardsToCsvRows:
         }])
         assert rows[0]["CF Prioritaire"] == "True"
         assert rows[0]["CF Prioritaire"].lower() == "true"
+
+    def test_null_custom_field_value_becomes_empty(self):
+        # An unset field must not read as the string "None", which
+        # _is_unplanned() would take as a flagged exception.
+        rows = cards_to_csv_rows([{
+            "doneAt": "2026-03-16T14:30:00.000Z",
+            "customFields": [{"label": "Prioritaire", "value": None}],
+        }])
+        assert rows[0]["CF Prioritaire"] == ""
 
     def test_no_custom_fields_key(self):
         rows = cards_to_csv_rows([{"doneAt": "2026-03-16T14:30:00.000Z"}])
@@ -345,6 +355,40 @@ class TestComputeBoardTarget:
             cards, include_todo=True, include_wip=True, include_backlog=True
         )
         assert result == {"todo": (1.0, 1, 0), "wip": (1.0, 1, 0), "backlog": (1.0, 1, 0)}
+
+
+def _flagged(card, label="Prioritaire", value=True):
+    card["customFields"].append({"label": label, "value": value})
+    return card
+
+
+class TestUnplannedBoardCards:
+    CARDS = [
+        _card("Start", "Petit"),
+        _flagged(_card("Start", "Moyen")),
+        _flagged(_card("In Progress", "Grand"), "Exception", "['Doublon']"),
+        _flagged(_card("Start", "Grand"), value=False),
+        _flagged(_card("Backlog", "Grand")),
+    ]
+
+    def test_left_out_of_the_target(self):
+        assert compute_board_target(self.CARDS, include_todo=True, include_wip=True) == {
+            "todo": (6.0, 2, 0), "wip": (0.0, 0, 0),
+        }
+
+    def test_left_out_of_the_size_mix(self):
+        assert count_board_sizes(self.CARDS, include_todo=True, include_wip=True) == {
+            "Small": 1, "Large": 1,
+        }
+
+    @pytest.mark.parametrize("todo,wip,backlog,expected", [
+        (True, False, False, 1),
+        (True, True, False, 2),
+        (False, False, True, 1),
+        (False, False, False, 0),
+    ])
+    def test_counted_per_requested_state(self, todo, wip, backlog, expected):
+        assert count_unplanned_board_cards(self.CARDS, todo, wip, backlog) == expected
 
 
 class TestCountBoardSizes:

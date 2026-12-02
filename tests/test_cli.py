@@ -1058,6 +1058,28 @@ class TestUnownedBoardTarget:
         assert self._target(monkeypatch) == SCORES["Small"] + SCORES["Medium"] + SCORES["Large"]
         assert "left out of the target" not in capsys.readouterr().out
 
+    def test_priority_cards_are_left_out_and_reported(self, monkeypatch, capsys):
+        priority = {"owner": "alice@example.com", "columnState": "Start",
+                    "customFields": [{"label": "Size", "value": "Large"},
+                                     {"label": "Prioritaire", "value": True}]}
+        monkeypatch.setattr(self, "CARDS", self.CARDS + [priority])
+        assert self._target(monkeypatch, "--owners", "alice") == SCORES["Small"]
+        assert ("1 priority/exception board card(s) left out of the target"
+                in capsys.readouterr().out)
+
+    @pytest.mark.parametrize("flags,shown", [([], True), (["--hide-unplanned"], False)])
+    def test_unplanned_bars_shown_unless_hidden(self, monkeypatch, flags, shown):
+        captured = {}
+        monkeypatch.setattr("montecarlo.cli.fetch_cards", lambda *args, **kwargs: self.CARDS)
+        monkeypatch.setattr("montecarlo.cli.make_charts",
+                            lambda *args, **kwargs: captured.update(kwargs))
+        monkeypatch.setattr("sys.argv", [
+            "monte_carlo.py", "--board", "b", "--api-key", "k", "-p", "1",
+            "-w", "2", "-n", "50", *flags,
+        ])
+        main()
+        assert captured["show_unplanned"] is shown
+
     def test_xowners_also_leaves_unowned_cards_out(self, monkeypatch):
         assert self._target(monkeypatch, "--xowners", "bob") == SCORES["Small"]
 

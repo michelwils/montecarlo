@@ -75,6 +75,7 @@ The chart is saved in the `output/` directory as `monte_carlo - livr YYYY-MM-DD 
 |      | `--window-end`    | none          | Last completion date included in history (`YYYY-MM-DD`; not with `-W`). Without `--window-start`, starts from the earliest available date |
 |      | `--exclude-periods` | none        | Exclude whole history weeks touched by inclusive `YYYY-MM-DD:YYYY-MM-DD` ranges; accepts multiple ranges |
 | `-G` | `--chart-weeks`   | `26`          | Weeks shown in the sensitivity chart (0 = all) |
+|      | `--hide-unplanned` | off          | Don't stack `CF Prioritaire`/`CF Exception` points on the chart's history bars (see below) |
 | `-t` | `--tiny`          | `0`           | Number of *X-Small* items (0.5 pt) |
 | `-s` | `--small`         | `0`           | Number of *Small* items (1 pt) |
 | `-m` | `--medium`        | `0`           | Number of *Medium* items (3 pts) |
@@ -243,7 +244,9 @@ Custom field names are set per-board, so English names are accepted, along with 
 
 Calendar weeks with no completions between the first and last delivered item count as 0 pts of throughput — they are not skipped. Omitting them would silently inflate the average throughput and destabilize the sensitivity chart's small history windows.
 
-If an optional `CF Exception` (or `CF Prioritaire`) column is present, flagged cards are excluded from throughput entirely — any value other than an explicit "no" (`false`, `non`, `0`, or empty) counts as flagged, since the field isn't always a plain boolean: on some boards it's a multi-select reason tag (e.g. `Doublon`, `Incomplet`, `Annulé`, `Abandonné`, `Reporté`) rather than `true`/`false`. These are Kanban Zone's exceptions that bypass the normal planning process (ad hoc / unplanned work) — since the simulation's target is built only from planned items, counting historical ad hoc work would overstate how much capacity is actually available for what you're forecasting.
+If an optional `CF Exception` (or `CF Prioritaire`) column is present, flagged cards are excluded from throughput entirely — any value other than an explicit "no" (`false`, `non`, `0`, or empty) counts as flagged, since the field isn't always a plain boolean: on some boards it's a multi-select reason tag (e.g. `Doublon`, `Incomplet`, `Annulé`, `Abandonné`, `Reporté`) rather than `true`/`false`. These are Kanban Zone's exceptions that bypass the normal planning process (ad hoc / unplanned work) — since the simulation's target is built only from planned items, counting historical ad hoc work would overstate how much capacity is actually available for what you're forecasting. For the same reason, flagged cards on the board are never counted in a board-derived target.
+
+That work still happened, so the chart's history bars stack each week's flagged points on top of its planned throughput, in orange, for context only: the simulation never uses them. Add `--hide-unplanned` to leave them out.
 
 Absent `--window-end`, the history runs through the week of the latest completed card of any kind, before owner, size and unplanned filters. A week where the kept cards delivered nothing therefore counts as 0 even at the end of the history, instead of being dropped (which would make the forecast optimistic).
 
@@ -302,7 +305,7 @@ python monte_carlo.py --board <boardPublicId> --include-todo --include-wip -w 8
 - `--include-wip` — cards already in progress (`In Progress`/`Buffer` column states, together forming WIP)
 - `--include-backlog` — cards in the uncommitted, not-yet-scheduled `Backlog` column state. Opt-in because that pool isn't necessarily work the team plans to do within the forecast horizon
 
-Use any of them alone to forecast just that slice of work (e.g. "how long to clear what's already in progress"), or combine them for the full remaining scope. They all add to, rather than replace, any manually-specified `-t/-s/-m/-l/-x/-p`/`-p`. A card whose column state doesn't match either option (e.g. `Done`, `Archive`) is never counted, and a card that's been archived is always excluded from both, regardless of the column it's sitting in — `--include-archived` widens historical throughput to completed-but-archived cards, it doesn't mean an archived (e.g. cancelled) card should still count as scope. A matching card with no readable size is skipped and reported as a warning, the same way an unsized card is skipped from throughput.
+Use any of them alone to forecast just that slice of work (e.g. "how long to clear what's already in progress"), or combine them for the full remaining scope. They all add to, rather than replace, any manually-specified `-t/-s/-m/-l/-x/-p`/`-p`. A card whose column state doesn't match either option (e.g. `Done`, `Archive`) is never counted, and a card that's been archived is always excluded from both, regardless of the column it's sitting in — `--include-archived` widens historical throughput to completed-but-archived cards, it doesn't mean an archived (e.g. cancelled) card should still count as scope. Cards flagged `CF Prioritaire`/`CF Exception` are left out too, and the console says how many: the history already nets out unplanned work, so counting the ones on the board would charge for them twice. A matching card with no readable size is skipped and reported as a warning, the same way an unsized card is skipped from throughput.
 
 These column states are Kanban Zone's own normalization, independent of each column's actual (freeform, per-board, possibly translated) title — confirmed by inspecting two real boards with very different column setups.
 

@@ -14,6 +14,7 @@ from montecarlo.loaders import (
     _is_unplanned,
     get_loader,
     load_throughput_auto,
+    load_unplanned_auto,
     owner_labels,
 )
 
@@ -192,6 +193,29 @@ class TestKanbanZoneCSVLoader:
             str(path), None, window_end=date(2026, 3, 29), owner_filter=OwnerFilter(["Alice"]),
         )
         assert weekly == {date(2026, 3, 16): 1.0, date(2026, 3, 23): 0.0}
+
+    def test_unplanned_points_are_kept_apart_by_week(self, tmp_path):
+        path = tmp_path / "unplanned.csv"
+        path.write_text(
+            "Done At,CF Size,Members,CF Prioritaire\n"
+            "2026-03-16,Small,Alice,\n2026-03-17,Medium,Alice,true\n"
+            "2026-03-18,Large,Bob,true\n2026-03-25,Small,Alice,True\n"
+            "2026-04-06,Large,Alice,true\n",
+            encoding="utf-8",
+        )
+        owner_filter = OwnerFilter(["Alice"])
+        assert load_unplanned_auto(
+            str(path), window_end=date(2026, 3, 29), owner_filter=owner_filter,
+        ) == {date(2026, 3, 16): 3.0, date(2026, 3, 23): 1.0}
+        assert load_throughput_auto(
+            str(path), None, window_end=date(2026, 3, 29), owner_filter=owner_filter,
+        ) == {date(2026, 3, 16): 1.0, date(2026, 3, 23): 0.0}
+
+    def test_formats_without_card_detail_have_no_unplanned_points(self, tmp_path):
+        path = tmp_path / "throughput.txt"
+        path.write_text("1,2,3", encoding="utf-8")
+        assert load_unplanned_auto(str(path)) == {}
+        assert load_unplanned_auto(str(tmp_path / "data.xlsx")) == {}
 
     def test_owner_filter_requires_ownership_column(self, kanban_csv):
         path = kanban_csv([("2026-03-16", "Small")])

@@ -59,6 +59,17 @@ class ThroughputLoader:
         """
         raise NotImplementedError
 
+    def load_unplanned(
+        self,
+        filepath: str,
+        window_start: date | None = None,
+        window_end: date | None = None,
+        uniform_size: float | None = None,
+        owner_filter: "OwnerFilter | None" = None,
+    ) -> dict[date, float]:
+        """Unplanned points per week; {} for formats that can't tell them apart."""
+        return {}
+
 
 def _fill_zero_weeks(
     weekly: dict[date, float],
@@ -86,6 +97,14 @@ def _fill_zero_weeks(
         filled.setdefault(monday, 0.0)
         monday += timedelta(weeks=1)
     return filled
+
+
+def _by_week(daily: dict[date, float]) -> dict[date, float]:
+    """Sum daily points per calendar week (key = Monday)."""
+    weekly: dict[date, float] = defaultdict(float)
+    for d, points in daily.items():
+        weekly[d - timedelta(days=d.weekday())] += points
+    return dict(weekly)
 
 
 def apply_window_weeks(
@@ -286,20 +305,61 @@ class KanbanZoneCSVLoader(ThroughputLoader):
         uniform_size: float | None = None,
         owner_filter: OwnerFilter | None = None,
     ) -> dict[date, float]:
-        daily: dict[date, float] = defaultdict(float)
-        # Latest completion of any card, before the owner, size, window and
-        # unplanned filters: the history runs up to it (absent --window-end),
-        # so weeks where the kept cards delivered nothing still count as 0.
+        daily, _unplanned, last_done = self._read(
+            filepath, window_start, window_end, uniform_size, owner_filter,
+        )
+        if not daily:
+            print("⚠️  No throughput data found.", file=sys.stderr)
+            return {}
+
+        weekly = _fill_zero_weeks(
+            _by_week(daily), start=window_start,
+            end=window_end if window_end is not None else last_done,
+        )
+        return apply_window_weeks(weekly, window_weeks)
+
+    def load_unplanned(
+        self,
+        filepath: str,
+        window_start: date | None = None,
+        window_end: date | None = None,
+        uniform_size: float | None = None,
+        owner_filter: OwnerFilter | None = None,
+    ) -> dict[date, float]:
+        """
+        Points of the unplanned cards (see _is_unplanned) per week, which
+        load() leaves out of the throughput. Only weeks with some are
+        listed. For display only: they never reach the simulation.
+        """
+        _planned, unplanned, _last_done = self._read(
+            filepath, window_start, window_end, uniform_size, owner_filter,
+        )
+        return _by_week(unplanned)
+
+    @staticmethod
+    def _read(
+        filepath: str,
+        window_start: date | None,
+        window_end: date | None,
+        uniform_size: float | None,
+        owner_filter: OwnerFilter | None,
+    ) -> tuple[dict[date, float], dict[date, float], date | None]:
+        """
+        Read the export into (planned points per day, unplanned points
+        per day, latest completion of any card). The latest completion is
+        taken before the owner, size, window and unplanned filters: the
+        history runs up to it (absent --window-end), so weeks where the
+        kept cards delivered nothing still count as 0.
+        """
+        planned: dict[date, float] = defaultdict(float)
+        unplanned: dict[date, float] = defaultdict(float)
         last_done: date | None = None
         with open(filepath, newline="", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
             if owner_filter and not set(OWNER_COLUMNS).intersection(reader.fieldnames or []):
                 raise OwnerFilterError("--owners/--xowners require an Owners, Owner, or Members CSV column")
             for row in reader:
-                done_raw = row.get("Done At", "").strip()
-                if not done_raw:
-                    continue
-                d = parse_date(done_raw)
+                d = parse_date(row.get("Done At", ""))
                 if d is None:
                     continue
                 if last_done is None or d > last_done:
@@ -317,26 +377,8 @@ class KanbanZoneCSVLoader(ThroughputLoader):
                     continue
                 if window_end is not None and d > window_end:
                     continue
-                if _is_unplanned(row):
-                    continue
-                daily[d] += points
-
-        if not daily:
-            print("⚠️  No throughput data found.", file=sys.stderr)
-            return {}
-
-        # Aggregate by calendar week (key = Monday)
-        weekly: dict[date, float] = defaultdict(float)
-        for d, v in daily.items():
-            monday = d - timedelta(days=d.weekday())
-            weekly[monday] += v
-
-        weekly = _fill_zero_weeks(
-            weekly, start=window_start, end=window_end if window_end is not None else last_done,
-        )
-        weekly = apply_window_weeks(weekly, window_weeks)
-
-        return dict(weekly)
+                (unplanned if _is_unplanned(row) else planned)[d] += points
+        return dict(planned), dict(unplanned), last_done
 
 
 class TxtLoader(ThroughputLoader):
@@ -452,3 +494,21 @@ def load_throughput_auto(
     weekly = loader.load(filepath, window_weeks, window_start, window_end, uniform_size,
                          owner_filter=owner_filter)
     return drop_excluded_weeks(weekly, exclude_periods)
+
+
+def load_unplanned_auto(
+    filepath: str,
+    window_start: date | None = None,
+    window_end: date | None = None,
+    uniform_size: float | None = None,
+    owner_filter: OwnerFilter | None = None,
+) -> dict[date, float]:
+    """
+    Unplanned points per week, picking the loader as load_throughput_auto()
+    does; {} when the format can't tell unplanned work apart.
+    """
+    loader = KanbanZoneCSVLoader() if uniform_size is not None else get_loader(filepath)
+    if loader is None:
+        return {}
+    return loader.load_unplanned(filepath, window_start, window_end, uniform_size,
+                                 owner_filter=owner_filter)

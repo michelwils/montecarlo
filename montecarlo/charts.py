@@ -17,6 +17,7 @@ from .loaders import (
     drop_excluded_weeks,
     get_loader,
     load_throughput_auto,
+    load_unplanned_auto,
 )
 from .naming import DEFAULT_FILENAME_FORMAT, render_filename
 from .simulation import simulate, weekly_samples
@@ -253,8 +254,14 @@ def _draw_sensitivity_chart(
     uniform_size: float | None = None,
     exclude_periods: list[tuple[date, date]] | None = None,
     owner_filter: OwnerFilter | None = None,
+    show_unplanned: bool = True,
 ) -> None:
-    """Chart 3: probability of delivering vs. history window used."""
+    """
+    Chart 3: probability of delivering vs. history window used, over the
+    weekly throughput bars. With show_unplanned, each bar also stacks the
+    week's unplanned points (CF Prioritaire/CF Exception) on top, shown
+    for context only: the simulation never uses them.
+    """
     _style_axis(ax3)
 
     # Loaded once; each window below is cut from it in memory, the same
@@ -303,17 +310,27 @@ def _draw_sensitivity_chart(
     ]
     x_pos    = list(range(len(window_range)))
 
-    bar_x, bar_h = [], []
+    unplanned = (
+        load_unplanned_auto(filepath, window_start=window_start, window_end=window_end,
+                            uniform_size=uniform_size, owner_filter=owner_filter)
+        if show_unplanned else {}
+    )
+    bar_x, bar_h, bar_u = [], [], []
     for monday, tp in all_daily.items():
         weeks_from_end = round((max_date - monday).days / 7) + 1
         if weeks_from_end in window_range:
             bar_x.append(window_range.index(weeks_from_end))
             bar_h.append(tp)
+            bar_u.append(unplanned.get(monday, 0.0))
 
     ax3_bar = ax3.twinx()
     ax3_bar.set_facecolor(BG_AX)
     ax3_bar.bar(bar_x, bar_h, width=0.7, color="#334155", alpha=0.55,
-                zorder=1)
+                zorder=1, label=s["ax3_bar_planned"])
+    if any(bar_u):
+        ax3_bar.bar(bar_x, bar_u, bottom=bar_h, width=0.7, color=C_ANNOT, alpha=0.45,
+                    zorder=1, label=s["ax3_bar_unplanned"])
+        ax3_bar.legend(loc="upper right", fontsize=7.5, frameon=False, labelcolor=C_SUBTEXT)
     ax3_bar.set_ylabel(s["ax3_bar_ylabel"], fontsize=9, color=C_SUBTEXT)
     ax3_bar.tick_params(axis="y", colors=C_SUBTEXT, labelsize=8)
     ax3_bar.spines[["top", "left"]].set_visible(False)
@@ -420,6 +437,7 @@ def make_charts(
     description: str | None = None,
     exclude_periods: list[tuple[date, date]] | None = None,
     owner_filter: OwnerFilter | None = None,
+    show_unplanned: bool = True,
 ) -> None:
     if certainties is None:
         certainties = [80]
@@ -553,6 +571,7 @@ def make_charts(
         display_window=display_window, certainties=certainties, annotations=annotations,
         unplanned_ratio=unplanned_ratio, uniform_size=uniform_size,
         exclude_periods=exclude_periods, owner_filter=owner_filter,
+        show_unplanned=show_unplanned,
     )
 
     target_calendar_date = target_date if target_date is not None else sim_start + timedelta(weeks=n_weeks)

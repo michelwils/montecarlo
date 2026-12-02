@@ -50,7 +50,7 @@ import urllib.error
 import urllib.request
 
 from .constants import ALL_SCORES, SIZE_TIERS
-from .loaders import OWNER_KEYS, _SIZE_COLUMNS, _get_field, card_owner_labels
+from .loaders import OWNER_KEYS, _SIZE_COLUMNS, _get_field, _is_unplanned, card_owner_labels
 
 BASE_URL = "https://integrations.kanbanzone.io/v1"
 PAGE_SIZE = 100
@@ -209,10 +209,7 @@ def cards_to_csv_rows(cards: list[dict]) -> list[dict[str, str]]:
             "Done At": done_at[:10] if done_at else "",
             "Owners": ", ".join(card_owner_labels(card, OWNER_KEYS)),
         }
-        for cf in card.get("customFields") or []:
-            label = (cf.get("label") or "").strip()
-            if label:
-                row[f"CF {label}"] = str(cf.get("value", ""))
+        row.update(_custom_fields(card))
         rows.append(row)
     return rows
 
@@ -241,13 +238,20 @@ def write_cards_as_csv(cards: list[dict]) -> str:
     return path
 
 
+def _custom_fields(card: dict) -> dict[str, str]:
+    """The card's custom fields as CSV-export columns: {"CF <Label>": value}."""
+    row: dict[str, str] = {}
+    for cf in card.get("customFields") or []:
+        label = (cf.get("label") or "").strip()
+        if label:
+            value = cf.get("value")
+            row[f"CF {label}"] = "" if value is None else str(value)
+    return row
+
+
 def _card_size(card: dict) -> str:
     """The card's CF Size/CF Envergure value, or "" if it has none."""
-    row = {
-        f"CF {(cf.get('label') or '').strip()}": str(cf.get("value", ""))
-        for cf in card.get("customFields") or []
-    }
-    return _get_field(row, _SIZE_COLUMNS)
+    return _get_field(_custom_fields(card), _SIZE_COLUMNS)
 
 
 def _card_size_points(card: dict, uniform_size: float | None) -> float | None:
@@ -261,12 +265,50 @@ def _card_size_points(card: dict, uniform_size: float | None) -> float | None:
     return ALL_SCORES.get(_card_size(card))
 
 
-def _active_cards_in(cards: list[dict], states: set[str]) -> list[dict]:
+def _board_cards_in(cards: list[dict], states: set[str]) -> list[dict]:
     """Non-archived cards whose columnState is one of `states`."""
     return [
         card for card in cards
         if not card.get("archivedAt") and card.get("columnState") in states
     ]
+
+
+def _active_cards_in(cards: list[dict], states: set[str]) -> list[dict]:
+    """
+    _board_cards_in(), minus unplanned cards (CF Prioritaire/CF Exception).
+    The history leaves their throughput out, so it already nets out the
+    usual load of unplanned work; counting the ones on the board in the
+    target too would charge for them twice.
+    """
+    return [
+        card for card in _board_cards_in(cards, states)
+        if not _is_unplanned(_custom_fields(card))
+    ]
+
+
+def _requested_states(include_todo: bool, include_wip: bool, include_backlog: bool) -> set[str]:
+    states: set[str] = set()
+    if include_todo:
+        states |= _TODO_STATES
+    if include_wip:
+        states |= _WIP_STATES
+    if include_backlog:
+        states |= _BACKLOG_STATES
+    return states
+
+
+def count_unplanned_board_cards(
+    cards: list[dict],
+    include_todo: bool,
+    include_wip: bool,
+    include_backlog: bool = False,
+) -> int:
+    """Cards in the requested states left out of the target as unplanned work."""
+    states = _requested_states(include_todo, include_wip, include_backlog)
+    return sum(
+        1 for card in _board_cards_in(cards, states)
+        if _is_unplanned(_custom_fields(card))
+    )
 
 
 def compute_board_target(
@@ -290,6 +332,10 @@ def compute_board_target(
     with only the requested categories present. skipped_cards counts
     cards in a matching state that couldn't be sized (see
     _card_size_points) — they're excluded from points.
+
+    Unplanned cards (CF Prioritaire/CF Exception) are excluded too, and
+    not counted in skipped_cards — see _active_cards_in() and
+    count_unplanned_board_cards().
 
     A card with "archivedAt" set is always excluded here, even if its
     columnState happens to be a to-do/WIP one — --include-archived (used
@@ -332,16 +378,11 @@ def count_board_sizes(
     size instead of a bare point total. Cards with no recognizable
     size are left out, as they are from the points.
     """
-    states: set[str] = set()
-    if include_todo:
-        states |= _TODO_STATES
-    if include_wip:
-        states |= _WIP_STATES
-    if include_backlog:
-        states |= _BACKLOG_STATES
+    states = _requested_states(include_todo, include_wip, include_backlog)
     counts: dict[str, int] = {}
     for card in _active_cards_in(cards, states):
         tier = SIZE_TIERS.get(_card_size(card))
         if tier is not None:
             counts[tier] = counts.get(tier, 0) + 1
     return counts
+

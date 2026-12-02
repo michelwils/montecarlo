@@ -51,6 +51,42 @@ class TestOwnerFilterLabel:
         assert owner_filter_label(None, None, self.FR, one_per_line=True) is None
 
 
+class TestUnplannedBars:
+    CSV = ("Done At,CF Size,CF Prioritaire\n"
+           "2026-01-05,Small,\n2026-01-06,Medium,true\n2026-01-12,Large,\n")
+
+    def _bars(self, tmp_path, **kwargs):
+        path = tmp_path / "unplanned.csv"
+        path.write_text(self.CSV, encoding="utf-8")
+        figure, axis = plt.subplots()
+        try:
+            _draw_sensitivity_chart(
+                axis, CHART_STRINGS["fr"], filepath=str(path),
+                window_weeks=None, window_start=None, window_end=None,
+                target_score=1, n_workdays=5, n_weeks=1,
+                display_window=None, certainties=[80], annotations={}, **kwargs,
+            )
+            bars = figure.axes[1]
+            legend = bars.get_legend()
+            return (
+                [(p.get_y(), p.get_height()) for p in bars.patches],
+                [t.get_text() for t in legend.get_texts()] if legend else [],
+            )
+        finally:
+            plt.close(figure)
+
+    def test_stacked_on_the_planned_bars_by_default(self, tmp_path):
+        patches, legend = self._bars(tmp_path)
+        # Planned 1 and 5 pts, then the 3 unplanned pts on the first week.
+        assert patches == [(0, 1.0), (0, 5.0), (1.0, 3.0), (5.0, 0.0)]
+        assert legend == ["Planifié", "Prioritaire / exception (non simulé)"]
+
+    def test_hidden_on_request(self, tmp_path):
+        patches, legend = self._bars(tmp_path, show_unplanned=False)
+        assert patches == [(0, 1.0), (0, 5.0)]
+        assert legend == []
+
+
 class TestSensitivityExclusions:
     def test_exclusions_preserve_calendar_anchor(self, kanban_csv, monkeypatch):
         from montecarlo.loaders import load_throughput_auto
