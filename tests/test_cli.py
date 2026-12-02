@@ -1191,3 +1191,18 @@ class TestMidWeekStart:
         main()
         assert captured == {"n_weeks": 3, "n_workdays": 12}
         assert "2026-12-02 (mercredi)" in capsys.readouterr().out
+
+    def test_duration_is_shown_in_calendar_weeks(self, tmp_path, monkeypatch, capsys):
+        captured = {}
+        monkeypatch.setattr("montecarlo.cli.make_charts",
+                            lambda *args, **kwargs: captured.update(kwargs))
+        monkeypatch.setattr("sys.argv", [
+            "monte_carlo.py", "-f", SAMPLE_KANBAN_CSV, "-m", "3",
+            "-d", "2026-12-02", "-e", "2026-12-18", "-n", "50", "--lang", "fr",
+        ])
+        main()
+        out = capsys.readouterr().out
+        # 13 workdays: 2.6 weeks, though 3 whole weeks are simulated.
+        assert "2.6 semaines (jusqu'au 2026-12-18)" in out
+        assert "Probabilité de livrer en ≤ 2.6 sem." in out
+        assert captured["duration_weeks"] == 2.6

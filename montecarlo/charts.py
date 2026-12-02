@@ -29,6 +29,11 @@ from .theme import (
 )
 
 
+def format_weeks(weeks: float) -> str:
+    """A duration in weeks with one decimal when needed: 2.6, 3."""
+    return f"{round(weeks, 1):g}"
+
+
 def owner_filter_label(owners: list[str] | None, xowners: list[str] | None,
                        s: dict[str, str], one_per_line: bool = False) -> str | None:
     """
@@ -205,7 +210,7 @@ def _draw_volume_histogram(
     *,
     items_arr: np.ndarray,
     target_score: float,
-    n_weeks: int,
+    weeks_label: str,
     n_workdays: int,
     certainties: list[int],
     pct_delivered: float,
@@ -229,10 +234,10 @@ def _draw_volume_histogram(
         ax2.axvline(val, color=col, linewidth=1.8, linestyle="--", alpha=0.90)
         ax2.text(val, ax2.get_ylim()[1] * (0.95 - i * 0.12), f"{p}%\n{val:.0f}",
                  fontsize=8, color=col, va="top", ha="right", fontweight="bold")
-    ax2.set_xlabel(s["ax2_xlabel"].format(n_weeks=n_weeks), fontsize=10)
+    ax2.set_xlabel(s["ax2_xlabel"].format(n_weeks=weeks_label), fontsize=10)
     ax2.set_ylabel(s["ax2_ylabel"], fontsize=10)
     ax2.set_title(
-        s["ax2_title"].format(n_weeks=n_weeks, n_workdays=n_workdays,
+        s["ax2_title"].format(n_weeks=weeks_label, n_workdays=n_workdays,
                               pct=pct_delivered, n=n_sim),
         fontsize=10,
     )
@@ -259,6 +264,7 @@ def _draw_sensitivity_chart(
     exclude_periods: list[tuple[date, date]] | None = None,
     owner_filter: OwnerFilter | None = None,
     show_unplanned: bool = True,
+    weeks_label: str | None = None,
 ) -> None:
     """
     Chart 3: probability of delivering vs. history window used, over the
@@ -353,7 +359,8 @@ def _draw_sensitivity_chart(
     ax3.set_xlabel(s["ax3_xlabel"], fontsize=9)
     ax3.set_ylabel(s["ax3_ylabel"], fontsize=10)
     ax3.set_title(
-        s["ax3_title"].format(target=target_score, n_weeks=n_weeks),
+        s["ax3_title"].format(target=target_score,
+                              n_weeks=weeks_label if weeks_label is not None else n_weeks),
         fontsize=10,
     )
     ax3.set_ylim(0, 110)
@@ -443,7 +450,13 @@ def make_charts(
     exclude_periods: list[tuple[date, date]] | None = None,
     owner_filter: OwnerFilter | None = None,
     show_unplanned: bool = True,
+    duration_weeks: float | None = None,
 ) -> None:
+    """
+    duration_weeks is the calendar time to the deadline shown in labels
+    (e.g. 2.6 for 13 workdays); n_weeks is the whole number of weeks
+    simulated. They differ when a -e run starts mid-week.
+    """
     if certainties is None:
         certainties = [80]
     if annotations is None:
@@ -542,7 +555,8 @@ def make_charts(
     unplanned_str   = f"{unplanned_ratio:.0%}" if unplanned_ratio else s["none_val"]
     uniform_size_str = f"{uniform_size:g} pts" if uniform_size is not None else s["none_val"]
     annot_str       = Path(annot_file).name if annot_file else s["none_val"]
-    duration_str    = f"{n_weeks} {s['weeks_abbr']}"
+    weeks_label     = format_weeks(duration_weeks if duration_weeks is not None else n_weeks)
+    duration_str    = f"{weeks_label} {s['weeks_abbr']}"
     if target_date is not None:
         duration_str += f" ({s['console_until'].format(date=target_date)})"
 
@@ -571,7 +585,7 @@ def make_charts(
 
     _draw_volume_histogram(
         ax2, s, items_arr=items_arr, target_score=target_score,
-        n_weeks=n_weeks, n_workdays=n_workdays, certainties=certainties,
+        weeks_label=weeks_label, n_workdays=n_workdays, certainties=certainties,
         pct_delivered=pct_delivered, n_sim=n_sim,
     )
 
@@ -583,7 +597,7 @@ def make_charts(
         display_window=display_window, certainties=certainties, annotations=annotations,
         unplanned_ratio=unplanned_ratio, uniform_size=uniform_size,
         exclude_periods=exclude_periods, owner_filter=owner_filter,
-        show_unplanned=show_unplanned,
+        show_unplanned=show_unplanned, weeks_label=weeks_label,
     )
 
     target_calendar_date = target_date if target_date is not None else sim_start + timedelta(weeks=n_weeks)

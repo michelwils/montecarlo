@@ -258,3 +258,34 @@ class TestMakeCharts:
         items_arr = np.array([30.0, 28.0, 26.0])
         files = self._run(tmp_path, weeks_arr, items_arr, lang="fr")
         assert len(files) == 1
+
+
+class TestDurationLabels:
+    @pytest.mark.parametrize("weeks,label", [(2.6, "2.6"), (3, "3"), (3.0, "3"), (10, "10"), (2.45, "2.5")])
+    def test_format_weeks(self, weeks, label):
+        from montecarlo.charts import format_weeks
+
+        assert format_weeks(weeks) == label
+
+    def test_chart_labels_use_the_calendar_duration(self, tmp_path, monkeypatch):
+        captured = {}
+        monkeypatch.setattr("montecarlo.charts._draw_params_panel",
+                            lambda *args, **kwargs: captured.update(kwargs))
+        figure_titles = []
+        real_savefig = plt.Figure.savefig
+
+        def capture(figure, *args, **kwargs):
+            figure_titles.extend(axis.get_title() for axis in figure.axes)
+            figure_titles.extend(axis.get_xlabel() for axis in figure.axes)
+            return real_savefig(figure, *args, **kwargs)
+
+        monkeypatch.setattr(plt.Figure, "savefig", capture)
+        make_charts(
+            np.array([2.0, 3.0]), np.array([10.0, 12.0]), 4.0, 3, None, None, None, 13,
+            SAMPLE_KANBAN_CSV, output_dir=str(tmp_path), duration_weeks=2.6,
+            start_date=date(2026, 12, 2), target_date=date(2026, 12, 18),
+        )
+        assert captured["duration_str"] == "2.6 w. (until 2026-12-18)"
+        assert any("Volume delivered in 2.6 weeks (13 work days)" in t for t in figure_titles)
+        assert "Points delivered in 2.6 weeks" in figure_titles
+        assert any("deliver 4 pts in 2.6 w." in t for t in figure_titles)

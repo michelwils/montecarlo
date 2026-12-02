@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from .annotations import load_annotations
-from .charts import excluded_periods_label, make_charts, owner_filter_label
+from .charts import excluded_periods_label, format_weeks, make_charts, owner_filter_label
 from .constants import (
     DEFAULT_ANNOTATIONS_FILE,
     DEFAULT_CACHE_DIR,
@@ -546,6 +546,9 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         weeks, target_date, workdays = resolve_weeks(args, parser, start_date)
 
         n_workdays  = workdays - args.days_off
+        # Calendar time to the deadline, for display: 13 workdays is 2.6
+        # weeks, though the simulation runs 3 whole (scaled) weeks.
+        duration_weeks = workdays / 5
         if n_workdays <= 0:
             print(f"❌ {s['console_zero_workdays']}", file=sys.stderr)
             sys.exit(1)
@@ -591,7 +594,7 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         uniform_size_str = f"{args.uniform_size:g} pts" if args.uniform_size is not None else s["none_val"]
         print(f"   {s['param_uniform_size']:<{label_width}}: {uniform_size_str}")
         print(f"   {s['console_sim_start']:<{label_width}}: {start_date} ({s['weekdays'][start_date.weekday()]})")
-        duration_str = f"{weeks} {s['console_weeks_word']}"
+        duration_str = f"{format_weeks(duration_weeks)} {s['console_weeks_word']}"
         if target_date is not None:
             duration_str += f" ({s['console_until'].format(date=target_date)})"
         print(f"   {s['param_duration']:<{label_width}}: {duration_str}")
@@ -675,7 +678,7 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         for p in sorted(args.certainties):
             val = np.nanpercentile(weeks_arr, p)
             print(f"   {s['console_certainty_line'].format(p=p, val=val)}")
-        print(f"\n   🎯 {s['console_probability'].format(n=weeks, pct=pct_ok)}\n")
+        print(f"\n   🎯 {s['console_probability'].format(n=format_weeks(duration_weeks), pct=pct_ok)}\n")
 
         # Annotations
         annots = load_annotations(args.annotations)
@@ -697,6 +700,7 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
             exclude_periods=args.exclude_periods,
             owner_filter=owner_filter,
             show_unplanned=not args.hide_unplanned,
+            duration_weeks=duration_weeks,
             tiny=args.tiny, small=args.small, medium=args.medium, large=args.large,
             xlarge=args.xlarge, points=args.points,
             board_todo=board_breakdown.get("todo"), board_wip=board_breakdown.get("wip"),
