@@ -334,22 +334,20 @@ class TestResolveWeeks:
     def test_uses_weeks_directly_when_no_target_date(self):
         parser = build_parser()
         args = parser.parse_args(["-w", "7"])
-        assert resolve_weeks(args, parser, date(2026, 1, 5)) == (7, None)
+        assert resolve_weeks(args, parser, date(2026, 1, 5)) == (7, None, 35)
 
-    def test_derives_weeks_from_target_date_ceiling(self):
-        # 2026-01-05 (Mon) -> 2026-01-19 (Mon) is exactly 14 days = 2 weeks.
+    @pytest.mark.parametrize("start,target,weeks,workdays", [
+        ("2026-01-05", "2026-01-16", 2, 10),   # Mon -> Fri: two full weeks
+        ("2026-01-05", "2026-01-18", 2, 10),   # ... the weekend adds nothing
+        ("2026-01-05", "2026-01-20", 3, 12),   # a partial week rounds up
+        ("2026-12-02", "2026-12-18", 3, 13),   # mid-week start: 2.6 weeks
+    ])
+    def test_counts_the_workdays_up_to_the_target_date(self, start, target, weeks, workdays):
         parser = build_parser()
-        args = parser.parse_args(["--target-date", "2026-01-19"])
-        weeks, target_date = resolve_weeks(args, parser, date(2026, 1, 5))
-        assert weeks == 2
-        assert target_date == date(2026, 1, 19)
-
-    def test_partial_week_rounds_up(self):
-        # 15 days -> 2.14 weeks -> ceil to 3.
-        parser = build_parser()
-        args = parser.parse_args(["--target-date", "2026-01-20"])
-        weeks, _ = resolve_weeks(args, parser, date(2026, 1, 5))
-        assert weeks == 3
+        args = parser.parse_args(["--target-date", target])
+        assert resolve_weeks(args, parser, date.fromisoformat(start)) == (
+            weeks, date.fromisoformat(target), workdays,
+        )
 
     def test_target_date_on_start_date_is_rejected(self):
         parser = build_parser()
@@ -489,6 +487,17 @@ class TestResolveStartDate:
     def test_defaults_to_next_monday(self):
         args = build_parser().parse_args(["-w", "1"])
         assert resolve_start_date(args, EN).weekday() == 0
+
+    @pytest.mark.parametrize("flags,today,expected", [
+        (["-e", "2026-12-18"], date(2026, 12, 2), date(2026, 12, 2)),   # Wednesday: today
+        (["-e", "2026-12-18"], date(2026, 12, 5), date(2026, 12, 7)),   # Saturday: Monday
+        (["-e", "2026-12-18"], date(2026, 12, 7), date(2026, 12, 7)),   # Monday: today
+        (["-w", "2"], date(2026, 12, 2), date(2026, 12, 7)),            # whole weeks: next Monday
+        (["-e", "2026-12-18", "-w", "2"], date(2026, 12, 2), date(2026, 12, 7)),  # -w wins
+    ])
+    def test_target_date_starts_today(self, flags, today, expected):
+        args = build_parser().parse_args(flags)
+        assert resolve_start_date(args, EN, today=today) == expected
 
     def test_parses_explicit_date(self):
         args = build_parser().parse_args(["-w", "1", "-d", "2026-03-20"])
@@ -900,14 +909,15 @@ class TestMainEndToEnd:
         monkeypatch.setattr("sys.argv", [
             "monte_carlo.py",
             "-f", SAMPLE_KANBAN_CSV,
-            "-m", "3", "-d", "2026-01-05", "--target-date", "2026-01-19",
+            "-m", "3", "-d", "2026-01-05", "--target-date", "2026-01-16",
             "-n", "200",
             "-o", str(tmp_path),
         ])
         main()
         out = capsys.readouterr().out
         label_width = 14  # must match montecarlo.cli's console label column width
-        assert f"{EN['param_duration']:<{label_width}}: 2 weeks (until 2026-01-19)" in out
+        assert f"{EN['param_duration']:<{label_width}}: 2 weeks (until 2026-01-16)" in out
+        assert "2026-01-05 (Monday)" in out
         assert len(list(tmp_path.glob("*.png"))) == 1
 
     def test_unplanned_ratio_shown_and_lowers_probability(self, tmp_path, monkeypatch, capsys):
@@ -1167,3 +1177,17 @@ class TestRemainingCliPaths:
         # so their point total is the only place they show up.
         assert "4 pts  (0×X-Small + 0×Small + 0×Medium + 0×Large + 0×X-Large)  " \
                "(4 pts To Do (2 cards))" in capsys.readouterr().out
+
+
+class TestMidWeekStart:
+    def test_counts_only_the_days_left_and_names_the_weekday(self, tmp_path, monkeypatch, capsys):
+        captured = {}
+        monkeypatch.setattr("montecarlo.cli.make_charts",
+                            lambda *args, **kwargs: captured.update(n_weeks=args[3], n_workdays=args[7]))
+        monkeypatch.setattr("sys.argv", [
+            "monte_carlo.py", "-f", SAMPLE_KANBAN_CSV, "-m", "3",
+            "-d", "2026-12-02", "-e", "2026-12-18", "-v", "1", "-n", "50", "--lang", "fr",
+        ])
+        main()
+        assert captured == {"n_weeks": 3, "n_workdays": 12}
+        assert "2026-12-02 (mercredi)" in capsys.readouterr().out

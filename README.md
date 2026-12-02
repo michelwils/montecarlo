@@ -70,7 +70,7 @@ The chart is saved in the `output/` directory as `monte_carlo - livr YYYY-MM-DD 
 |      | `--wip-progress`  | `0`           | Estimated average completion (%) of those WIP cards; only the remaining share is simulated. Requires `--include-wip` (see below) |
 | `-U` | `--uniform-size`  | none          | Count every completed card as this many points instead of reading `CF Size`/`CF Envergure` — for boards with no size field (see below) |
 | `-w` | `--weeks`         | *(required)*  | Simulation duration in weeks (or use `-e`; if both are given, the last one wins) |
-| `-e` | `--target-date`   | none          | Target delivery date (`YYYY-MM-DD`) instead of `-w`; weeks = ceil((target − start) / 7 days) |
+| `-e` | `--target-date`   | none          | Target delivery date (`YYYY-MM-DD`, included) instead of `-w`; counts the actual workdays from the start date through it (see below) |
 | `-W` | `--window`        | all           | Most recent N history weeks to use |
 |      | `--window-start`  | none          | First completion date included in history (`YYYY-MM-DD`; not with `-W`). Without `--window-end`, runs through the week of the latest completed card |
 |      | `--window-end`    | none          | Last completion date included in history (`YYYY-MM-DD`; not with `-W`). Without `--window-start`, starts from the earliest available date |
@@ -83,7 +83,7 @@ The chart is saved in the `output/` directory as `monte_carlo - livr YYYY-MM-DD 
 | `-l` | `--large`         | `0`           | Number of *Large* items (5 pts) |
 | `-x` | `--xlarge`        | `0`           | Number of *X-Large* items (8 pts) |
 | `-p` | `--points`        | `0`           | Extra points added directly to the target |
-| `-d` | `--start-date`    | next Monday   | Simulation start date (format: `YYYY-MM-DD`) |
+| `-d` | `--start-date`    | today with `-e`, else next Monday | Simulation start date (format: `YYYY-MM-DD`); with `-e`, a mid-week date counts only the days left that week |
 | `-v` | `--days-off`      | `0`           | Non-working days to subtract (vacation, sick leave, holidays…) |
 | `-u` | `--unplanned-ratio` | `0`         | Fraction (0-1) of weekly throughput to discount for unplanned/ad hoc work (see below) |
 | `-n` | `--simulations`   | `10000`       | Number of Monte Carlo simulations |
@@ -97,6 +97,22 @@ The chart is saved in the `output/` directory as `monte_carlo - livr YYYY-MM-DD 
 | `-T` | `--title`         | language default | Custom chart title |
 | `-D` | `--description`   | none          | Optional subtitle shown below the chart title |
 |      | `--formats`       |               | List supported formats and exit |
+
+### Starting mid-week
+
+With a target date (`-e`) and no `-d`, the simulation starts today, so the rest of the
+current week counts; on a weekend it starts the next Monday. With `-w`, it starts next
+Monday, since it counts whole weeks.
+
+```bash
+python monte_carlo.py --board <boardPublicId> --include-todo --include-wip -e 2026-12-18
+```
+
+With `-e`, the tool counts the actual Monday-Friday days from the start date through the
+target date, both included: Wednesday December 2 through Friday December 18 is 13 workdays,
+or 2.6 weeks. The simulation runs in whole weeks (here 3) and scales each one to the
+workdays available (13 out of 15), the same way `-v/--days-off` does. With `-w`, every week
+counts 5 workdays, whatever the start date.
 
 ### Excluding history periods
 

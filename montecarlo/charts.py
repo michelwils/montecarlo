@@ -153,6 +153,7 @@ def _draw_weeks_histogram(
     pct_delivered: float,
     n_sim: int,
     start_date: date,
+    target_date: date | None = None,
 ) -> None:
     """Chart 1: distribution of weeks required to reach the target."""
     _style_axis(ax1)
@@ -182,7 +183,9 @@ def _draw_weeks_histogram(
                  fontsize=8, color=col, va="top", fontweight="bold")
     ax1.axvline(n_weeks, color=C_TARGET, linewidth=1.8, linestyle=":")
     ax1.text(n_weeks + 0.05, ax1.get_ylim()[1] * 0.70,
-             s["ax1_objective"].format(date=start_date + timedelta(weeks=n_weeks)),
+             s["ax1_objective"].format(
+                 date=target_date if target_date is not None else start_date + timedelta(weeks=n_weeks)
+             ),
              fontsize=8, color=C_TARGET, va="top", fontweight="bold")
     ax1.set_xlabel(s["ax1_xlabel"], fontsize=10)
     ax1.set_ylabel(s["ax1_ylabel"], fontsize=10)
@@ -563,7 +566,7 @@ def make_charts(
     _draw_weeks_histogram(
         ax1, s, weeks_arr=weeks_arr, n_weeks=n_weeks,
         certainties=certainties, pct_delivered=pct_delivered, n_sim=n_sim,
-        start_date=sim_start,
+        start_date=sim_start, target_date=target_date,
     )
 
     _draw_volume_histogram(

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
 
 from montecarlo.charts import _draw_sensitivity_chart, make_charts, owner_filter_label
 from montecarlo.loaders import OwnerFilter
@@ -177,6 +178,26 @@ class TestSensitivityExclusions:
             # (2026-01-12) would put it ~1.3 weeks back, at index 3.
             note = next(text for text in axis.texts if text.get_text() == "Kickoff")
             assert note.get_position()[0] == 2 + 0.15
+        finally:
+            plt.close(figure)
+
+
+class TestObjectiveLabel:
+    @pytest.mark.parametrize("target_date,label", [
+        (date(2026, 12, 18), "Target\n2026-12-18"),
+        (None, "Target\n2026-12-23"),   # start + 3 whole weeks
+    ])
+    def test_shows_the_target_date_when_given(self, target_date, label):
+        from montecarlo.charts import _draw_weeks_histogram
+
+        figure, axis = plt.subplots()
+        try:
+            _draw_weeks_histogram(
+                axis, CHART_STRINGS["en"], weeks_arr=np.array([2.0, 3.0, 4.0]), n_weeks=3,
+                certainties=[80], pct_delivered=50.0, n_sim=3,
+                start_date=date(2026, 12, 2), target_date=target_date,
+            )
+            assert label in [text.get_text() for text in axis.texts]
         finally:
             plt.close(figure)
 

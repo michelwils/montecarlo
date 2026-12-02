@@ -20,7 +20,7 @@ from .constants import (
     N_SIMULATIONS,
     SCORES,
 )
-from .dates import next_monday, parse_date
+from .dates import business_days, next_monday, parse_date
 from .kanbanzone_api import (
     KanbanZoneAPIError,
     compute_board_target,
@@ -132,16 +132,18 @@ def resolve_window(
 
 def resolve_weeks(
     args: argparse.Namespace, parser: argparse.ArgumentParser, start_date: date
-) -> tuple[int, date | None]:
+) -> tuple[int, date | None, int]:
     """
-    Return (weeks, target_date). Exactly one of --weeks/--target-date must
-    be given; when --target-date is used, weeks is derived as
-    ceil(days until the target / 7) — an approximation consistent with
-    the rest of the tool treating a week as a fixed unit, not an exact
-    business-day count.
+    Return (weeks, target_date, workdays), before --days-off. Exactly one
+    of --weeks/--target-date must be given. --weeks counts 5 workdays per
+    week. --target-date counts the actual Monday-Friday days from the
+    start date through the target date, both included, so a start in
+    mid-week only gets the days left that week; weeks is that count
+    rounded up to whole weeks (the simulation scales each week by
+    workdays / (weeks × 5)).
     """
     if args.target_date is None:
-        return args.weeks, None
+        return args.weeks, None, args.weeks * 5
 
     target_date = parse_date(args.target_date)
     if target_date is None:
@@ -149,9 +151,9 @@ def resolve_weeks(
     if target_date <= start_date:
         parser.error("--target-date must be after the simulation start date")
 
-    days_remaining = (target_date - start_date).days
-    weeks = -(-days_remaining // 7)  # ceiling division
-    return weeks, target_date
+    workdays = business_days(start_date, target_date)
+    weeks = -(-workdays // 5)  # ceiling division
+    return weeks, target_date, workdays
 
 
 def resolve_data_file(
@@ -231,10 +233,19 @@ def resolve_data_file(
     sys.exit(1)
 
 
-def resolve_start_date(args: argparse.Namespace, s: dict[str, str]) -> date:
-    """Return the validated --start-date, or next Monday if omitted."""
+def resolve_start_date(
+    args: argparse.Namespace, s: dict[str, str], today: date | None = None,
+) -> date:
+    """
+    Return the validated --start-date. When omitted: today with
+    -e/--target-date, which counts the days left this week (a weekend
+    moves to Monday); next Monday with -w/--weeks, which counts whole weeks.
+    """
     if args.start_date is None:
-        return next_monday()
+        today = today or date.today()
+        if args.target_date is not None and today.weekday() < 5:
+            return today
+        return next_monday(today)
     start_date = parse_date(args.start_date)
     if start_date is None:
         print(f"❌ {s['console_invalid_date']}", file=sys.stderr)
@@ -381,9 +392,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Simulation length in weeks.")
     g.add_argument("-e", "--target-date", type=str, default=None, action=_StoreDuration,
                    metavar="DATE",
-                   help="Target delivery date (YYYY-MM-DD); weeks are counted from the start date.")
+                   help="Target delivery date (YYYY-MM-DD), included; the workdays from the "
+                        "start date through it are counted.")
     g.add_argument("-d", "--start-date", type=str, default=None, metavar="DATE",
-                   help="Simulation start date (YYYY-MM-DD; default: next Monday).")
+                   help="Simulation start date (YYYY-MM-DD). Default: today with -e, which "
+                        "counts only the days left this week; next Monday with -w.")
     g.add_argument("-v", "--days-off", type=int, default=0, metavar="DAYS",
                    help="Working days lost to vacation, sick leave or holidays.")
 
@@ -530,9 +543,9 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
 
     try:
         start_date = resolve_start_date(args, s)
-        weeks, target_date = resolve_weeks(args, parser, start_date)
+        weeks, target_date, workdays = resolve_weeks(args, parser, start_date)
 
-        n_workdays  = weeks * 5 - args.days_off
+        n_workdays  = workdays - args.days_off
         if n_workdays <= 0:
             print(f"❌ {s['console_zero_workdays']}", file=sys.stderr)
             sys.exit(1)
@@ -577,7 +590,7 @@ def run_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         print(f"   {s['param_source']:<{label_width}}: {source_label}  [{format_label}]")
         uniform_size_str = f"{args.uniform_size:g} pts" if args.uniform_size is not None else s["none_val"]
         print(f"   {s['param_uniform_size']:<{label_width}}: {uniform_size_str}")
-        print(f"   {s['console_sim_start']:<{label_width}}: {start_date} {s['console_monday_suffix']}")
+        print(f"   {s['console_sim_start']:<{label_width}}: {start_date} ({s['weekdays'][start_date.weekday()]})")
         duration_str = f"{weeks} {s['console_weeks_word']}"
         if target_date is not None:
             duration_str += f" ({s['console_until'].format(date=target_date)})"

@@ -17,6 +17,16 @@ def parse_date(s: str) -> date | None:
     return None
 
 
+def business_days(start: date, end: date) -> int:
+    """Monday-Friday days from start through end, both included (0 if end < start)."""
+    if end < start:
+        return 0
+    full_weeks, extra = divmod((end - start).days + 1, 7)
+    return full_weeks * 5 + sum(
+        (start.weekday() + i) % 7 < 5 for i in range(extra)
+    )
+
+
 def next_monday(today: date | None = None) -> date:
     """Return the coming Monday (or today if today is already Monday)."""
     d = today or date.today()
